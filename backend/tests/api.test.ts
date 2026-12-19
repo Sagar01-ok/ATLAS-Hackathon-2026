@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import mongoose from 'mongoose';
+import bcrypt from 'bcryptjs';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createApp } from '../src/app.js';
+import { User } from '../src/models/User.js';
 
 let mongoServer: MongoMemoryServer;
 const app = createApp();
@@ -39,7 +41,30 @@ describe('SpendSmart Backend API', () => {
       displayName: 'Alice',
     });
     expect(regA.status).toBe(201);
-    cookieA = regA.headers['set-cookie'][0];
+    expect(regA.body.requiresVerification).toBe(true);
+
+    // Unverified login is blocked
+    const unverifiedLogin = await request(app).post('/api/auth/login').send({
+      email: 'alice@college.edu',
+      password: 'password123',
+    });
+    expect(unverifiedLogin.status).toBe(403);
+
+    // Set a known OTP for Alice and verify via /api/auth/verify-email
+    await User.updateOne(
+      { email: 'alice@college.edu' },
+      {
+        verificationCodeHash: await bcrypt.hash('123456', 10),
+        verificationCodeExpires: new Date(Date.now() + 600000),
+        verificationAttempts: 0,
+      }
+    );
+    const verifyA = await request(app).post('/api/auth/verify-email').send({
+      email: 'alice@college.edu',
+      code: '123456',
+    });
+    expect(verifyA.status).toBe(200);
+    cookieA = verifyA.headers['set-cookie'][0];
 
     const regB = await request(app).post('/api/auth/register').send({
       email: 'bob@college.edu',
@@ -47,7 +72,13 @@ describe('SpendSmart Backend API', () => {
       displayName: 'Bob',
     });
     expect(regB.status).toBe(201);
-    cookieB = regB.headers['set-cookie'][0];
+    await User.updateOne({ email: 'bob@college.edu' }, { emailVerified: true });
+    const loginB = await request(app).post('/api/auth/login').send({
+      email: 'bob@college.edu',
+      password: 'password123',
+    });
+    expect(loginB.status).toBe(200);
+    cookieB = loginB.headers['set-cookie'][0];
   });
 
   it('creates, lists, and isolates transactions per user', async () => {
