@@ -10,6 +10,9 @@ export interface IUser extends Document {
   budgetPeriod: 'monthly' | 'weekly';
   financialGoals: string[];
   onboardingCompleted: boolean;
+  emailVerified: boolean;
+  verificationCodeHash?: string;
+  verificationCodeExpires?: Date;
   reminderPreferences: {
     weeklyReportEnabled: boolean;
     budgetAlertsEnabled: boolean;
@@ -36,6 +39,9 @@ const userSchema = new Schema<IUser>(
     budgetPeriod: { type: String, enum: ['monthly', 'weekly'], default: 'monthly' },
     financialGoals: { type: [String], default: [] },
     onboardingCompleted: { type: Boolean, default: false },
+    emailVerified: { type: Boolean, default: false },
+    verificationCodeHash: { type: String },
+    verificationCodeExpires: { type: Date },
     reminderPreferences: {
       weeklyReportEnabled: { type: Boolean, default: true },
       budgetAlertsEnabled: { type: Boolean, default: true },

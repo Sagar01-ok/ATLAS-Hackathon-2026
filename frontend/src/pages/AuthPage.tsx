@@ -7,13 +7,14 @@ import { Button, Card, ThemeToggle } from '../components/UI';
 export function AuthPage() {
   const [searchParams] = useSearchParams();
   const initialMode = searchParams.get('mode') === 'register' ? 'register' : 'login';
-  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
+  const [mode, setMode] = useState<'login' | 'register' | 'verify'>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [otpCode, setOtpCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const { login, register, googleOAuthConfigured } = useAuth();
+  const { login, register, verifyEmail, resendCode, googleOAuthConfigured } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -21,14 +22,25 @@ export function AuthPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const user =
-        mode === 'login'
-          ? await login(email, password)
-          : await register(email, password, displayName);
-      showToast(`Welcome, ${user.displayName}!`, 'success');
-      navigate(user.onboardingCompleted ? '/dashboard' : '/onboarding');
+      if (mode === 'verify') {
+        const user = await verifyEmail(email, otpCode.trim());
+        showToast(`Email verified! Welcome, ${user.displayName}!`, 'success');
+        navigate(user.onboardingCompleted ? '/dashboard' : '/onboarding');
+      } else if (mode === 'login') {
+        const user = await login(email, password);
+        showToast(`Welcome, ${user.displayName}!`, 'success');
+        navigate(user.onboardingCompleted ? '/dashboard' : '/onboarding');
+      } else {
+        await register(email, password, displayName);
+        showToast('Verification code sent to your email!', 'info');
+        setMode('verify');
+      }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Authentication failed', 'error');
+      const msg = err instanceof Error ? err.message : 'Authentication failed';
+      if (msg.toLowerCase().includes('verify your email')) {
+        setMode('verify');
+      }
+      showToast(msg, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -48,15 +60,54 @@ export function AuthPage() {
       <div className="flex-1 flex items-center justify-center p-4">
         <Card className="w-full max-w-md p-6 sm:p-8">
           <h1 className="font-display text-3xl uppercase mb-1">
-            {mode === 'login' ? 'Welcome Back' : 'Create Account'}
+            {mode === 'verify'
+              ? 'Verify Your Email'
+              : mode === 'login'
+              ? 'Welcome Back'
+              : 'Create Account'}
           </h1>
           <p className="text-sm text-[var(--text-secondary)] mb-6">
-            {mode === 'login'
+            {mode === 'verify'
+              ? `Enter the 6-digit code sent to ${email}.`
+              : mode === 'login'
               ? 'Sign in to access your personal SpendSmart dashboard.'
               : 'Start building smarter student financial habits today.'}
           </p>
 
           <form onSubmit={handleSubmit} className="space-y-4">
+            {mode === 'verify' ? (
+              <>
+                <div>
+                  <label className="block text-sm font-medium mb-1.5" htmlFor="otpCode">
+                    6-Digit Verification Code
+                  </label>
+                  <input
+                    id="otpCode"
+                    type="text"
+                    required
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                    placeholder="123456"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-primary)] text-sm tracking-widest text-center font-semibold focus:outline-none focus:border-[#2563FF]"
+                  />
+                </div>
+                <Button type="submit" className="w-full" disabled={submitting}>
+                  {submitting ? 'Verifying...' : 'Verify & Continue'}
+                </Button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await resendCode(email);
+                    showToast('New verification code sent!', 'info');
+                  }}
+                  className="w-full text-xs text-[#2563FF] hover:underline cursor-pointer"
+                >
+                  Resend verification code
+                </button>
+              </>
+            ) : (
+              <>
             {mode === 'register' && (
               <div>
                 <label className="block text-sm font-medium mb-1.5" htmlFor="displayName">
@@ -113,6 +164,8 @@ export function AuthPage() {
                 ? 'Sign In'
                 : 'Create Account'}
             </Button>
+              </>
+            )}
           </form>
 
           <div className="my-5 flex items-center gap-3">

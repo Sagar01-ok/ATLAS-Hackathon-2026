@@ -1,4 +1,5 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { OAuth2Client } from 'google-auth-library';
 import { z } from 'zod';
@@ -13,6 +14,7 @@ import {
 import { authLimiter } from '../middleware/rateLimiter.js';
 import { validateBody } from '../middleware/validate.js';
 import { env, isGeminiConfigured, isGoogleOAuthConfigured } from '../config/env.js';
+import { sendVerificationEmail } from '../services/emailService.js';
 
 const router = Router();
 
@@ -49,18 +51,26 @@ router.post(
       }
 
       const passwordHash = await bcrypt.hash(password, 12);
-      const user = await User.create({
+      const code = crypto.randomInt(100000, 999999).toString();
+      const verificationCodeHash = await bcrypt.hash(code, 10);
+      const verificationCodeExpires = new Date(Date.now() + 10 * 60 * 1000);
+
+      await User.create({
         email: email.toLowerCase(),
         passwordHash,
         displayName,
+        emailVerified: false,
+        verificationCodeHash,
+        verificationCodeExpires,
       });
 
-      const token = signToken(user._id.toString());
-      setAuthCookie(res, token);
+      await sendVerificationEmail(email.toLowerCase(), code);
 
       res.status(201).json({
         success: true,
-        user: sanitizeUser(user),
+        requiresVerification: true,
+        email: email.toLowerCase(),
+        message: 'Verification code sent to your email.',
       });
     } catch (err) {
       next(err);
@@ -87,6 +97,15 @@ router.post(
         return;
       }
 
+      if (!user.emailVerified) {
+        res.status(403).json({
+          success: false,
+          requiresVerification: true,
+          message: 'Please verify your email address before signing in.',
+        });
+        return;
+      }
+
       const token = signToken(user._id.toString());
       setAuthCookie(res, token);
 
@@ -94,6 +113,65 @@ router.post(
         success: true,
         user: sanitizeUser(user),
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/verify-email',
+  authLimiter,
+  validateBody(z.object({ email: z.string().email(), code: z.string().length(6) })),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { email, code } = req.body;
+      const user = await User.findOne({ email: email.toLowerCase() });
+      if (!user || !user.verificationCodeHash || !user.verificationCodeExpires) {
+        res.status(400).json({ success: false, message: 'Invalid verification request.' });
+        return;
+      }
+      if (user.verificationCodeExpires < new Date()) {
+        res.status(400).json({ success: false, message: 'Verification code expired. Please resend.' });
+        return;
+      }
+      const valid = await bcrypt.compare(code, user.verificationCodeHash);
+      if (!valid) {
+        res.status(400).json({ success: false, message: 'Incorrect verification code.' });
+        return;
+      }
+
+      user.emailVerified = true;
+      user.verificationCodeHash = undefined;
+      user.verificationCodeExpires = undefined;
+      await user.save();
+
+      const token = signToken(user._id.toString());
+      setAuthCookie(res, token);
+      res.json({ success: true, user: sanitizeUser(user) });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/resend-code',
+  authLimiter,
+  validateBody(z.object({ email: z.string().email() })),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = await User.findOne({ email: req.body.email.toLowerCase() });
+      if (!user || user.emailVerified) {
+        res.json({ success: true, message: 'If unverified, a new code has been sent.' });
+        return;
+      }
+      const code = crypto.randomInt(100000, 999999).toString();
+      user.verificationCodeHash = await bcrypt.hash(code, 10);
+      user.verificationCodeExpires = new Date(Date.now() + 10 * 60 * 1000);
+      await user.save();
+      await sendVerificationEmail(user.email, code);
+      res.json({ success: true, message: 'A new verification code has been sent.' });
     } catch (err) {
       next(err);
     }
@@ -184,9 +262,11 @@ router.get('/google/callback', async (req: Request, res: Response) => {
         email: payload.email.toLowerCase(),
         googleId: payload.sub,
         displayName: payload.name || payload.email.split('@')[0],
+        emailVerified: true,
       });
-    } else if (!user.googleId) {
-      user.googleId = payload.sub;
+    } else if (!user.googleId || !user.emailVerified) {
+      user.googleId = user.googleId || payload.sub;
+      user.emailVerified = true;
       await user.save();
     }
 

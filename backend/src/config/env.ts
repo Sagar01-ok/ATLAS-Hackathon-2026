@@ -13,6 +13,8 @@ export const env = {
     process.env.GOOGLE_REDIRECT_URI || 'http://localhost:5000/api/auth/google/callback',
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || '',
   GEMINI_MODEL: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+  RESEND_API_KEY: process.env.RESEND_API_KEY || '',
+  EMAIL_FROM: process.env.EMAIL_FROM || 'SpendSmart <onboarding@resend.dev>',
 };
 
 export const isGeminiConfigured = (): boolean =>

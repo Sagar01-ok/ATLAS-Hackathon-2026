@@ -8,7 +8,13 @@ interface AuthContextValue {
   googleOAuthConfigured: boolean;
   geminiConfigured: boolean;
   login: (email: string, password: string) => Promise<User>;
-  register: (email: string, password: string, displayName: string) => Promise<User>;
+  register: (
+    email: string,
+    password: string,
+    displayName: string
+  ) => Promise<{ requiresVerification: boolean; email: string }>;
+  verifyEmail: (email: string, code: string) => Promise<User>;
+  resendCode: (email: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   setUser: React.Dispatch<React.SetStateAction<User | null>>;
@@ -53,12 +59,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const register = async (email: string, password: string, displayName: string) => {
-    const data = await apiRequest<{ success: boolean; user: User }>('/auth/register', {
+    const data = await apiRequest<{
+      success: boolean;
+      requiresVerification: boolean;
+      email: string;
+    }>('/auth/register', {
       method: 'POST',
       body: JSON.stringify({ email, password, displayName }),
     });
+    return { requiresVerification: data.requiresVerification, email: data.email };
+  };
+
+  const verifyEmail = async (email: string, code: string) => {
+    const data = await apiRequest<{ success: boolean; user: User }>('/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ email, code }),
+    });
     setUser(data.user);
     return data.user;
+  };
+
+  const resendCode = async (email: string) => {
+    await apiRequest('/auth/resend-code', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
   };
 
   const logout = async () => {
@@ -75,6 +100,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         geminiConfigured,
         login,
         register,
+        verifyEmail,
+        resendCode,
         logout,
         refreshUser,
         setUser,
