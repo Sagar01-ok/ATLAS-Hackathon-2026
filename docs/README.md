@@ -14,7 +14,7 @@ Students overspend on small, recurring expenses and often lack savings habits. S
 - **Frontend**: React 19, TypeScript, Vite, Tailwind CSS v4, Lucide Icons, Recharts
 - **Backend**: Node.js, Express, TypeScript, Mongoose, Zod, Helmet, Rate Limiting
 - **Database**: MongoDB Atlas
-- **AI**: Official Google Gemini SDK (`@google/genai`, `gemini-2.5-flash`)
+- **AI**: Official Google Gemini SDK (`@google/genai`, `gemini-3.5-flash-lite`)
 - **Currency**: Frankfurter API (European Central Bank reference rates)
 - **Testing**: Vitest, Supertest, `mongodb-memory-server`, React Testing Library
 
