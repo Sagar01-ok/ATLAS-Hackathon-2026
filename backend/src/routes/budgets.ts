@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { AuthRequest, requireAuth } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { Budget } from '../models/Budget.js';
+import { User } from '../models/User.js';
 import { EXPENSE_CATEGORIES, Transaction } from '../models/Transaction.js';
 import { evaluateAchievements } from '../services/achievementService.js';
 
@@ -29,7 +30,10 @@ router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
     const month = (req.query.month as string) || new Date().toISOString().slice(0, 7);
     const userId = new mongoose.Types.ObjectId(req.userId);
 
-    const budget = await Budget.findOne({ userId, month });
+    const [budget, user] = await Promise.all([
+      Budget.findOne({ userId, month }),
+      User.findById(userId).select('monthlyIncomeBudget'),
+    ]);
 
     const start = new Date(`${month}-01T00:00:00.000Z`);
     const end = new Date(start);
@@ -47,7 +51,7 @@ router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
       totalSpent += row.spent;
     }
 
-    const totalLimit = budget?.totalLimit ?? 0;
+    const totalLimit = budget?.totalLimit ?? user?.monthlyIncomeBudget ?? 0;
     const remaining = Math.max(0, totalLimit - totalSpent);
     const percentConsumed = totalLimit > 0 ? Math.min(100, (totalSpent / totalLimit) * 100) : 0;
 
