@@ -2,6 +2,9 @@
 
 **ATLAS Hackathon 2026 | EC1 – Economics: Student Budget Coach**
 
+- **Live Deployment**: https://spendsmart-zwd9.onrender.com
+- **GitHub Repository**: https://github.com/Sagar01-ok/ATLAS-Hackathon-2026
+
 SpendSmart is an AI-powered student personal finance and budgeting platform designed to help school and college students understand where their money goes, control small recurring expenses, and build lasting savings habits.
 
 ## Problem Statement (EC1 – Student Budget Coach)
@@ -39,3 +42,6 @@ npm run build
 ## Known Limitations
 - Weekly reminders are delivered in-app; background cron emails are not sent (no Gmail access is requested).
 - Exchange rates use daily ECB reference rates via Frankfurter, not live trading quotes.
+
+## Screenshots
+Genuine screenshots of the live application are available in `SpendSmart Screenshots/` (`Hero Section/`, `Login/`, and `Dashboard/`).

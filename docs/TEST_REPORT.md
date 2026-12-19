@@ -4,10 +4,10 @@
 - **Backend TypeScript Check**: `npm.cmd --prefix backend run typecheck` — **PASSED** (0 errors)
 - **Backend Integration Suite**: `npm.cmd --prefix backend test` (Vitest + Supertest + `mongodb-memory-server`) — **7/7 PASSED**
   - Health check (`GET /api/health`)
-  - User registration & protected route enforcement (`401` when unauthenticated)
+  - User registration, 6-digit Email OTP verification, unverified login block (`403`), & protected route enforcement (`401`)
   - Transaction creation, listing, and cross-user isolation
   - AI expense categorisation (Gemini / rule-based fallback)
-  - Monthly budget upsert & spending calculation
+  - Monthly budget upsert, `monthlyIncomeBudget` fallback, & spending calculation
   - Savings goal creation, contribution, and over-withdrawal validation
   - Multi-currency conversion with source & timestamp
 - **Frontend Production Build**: `npm.cmd --prefix frontend run build` — **PASSED**
