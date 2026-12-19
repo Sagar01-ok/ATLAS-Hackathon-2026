@@ -62,6 +62,7 @@ router.post(
         emailVerified: false,
         verificationCodeHash,
         verificationCodeExpires,
+        verificationAttempts: 0,
       });
 
       await sendVerificationEmail(email.toLowerCase(), code);
@@ -131,19 +132,42 @@ router.post(
         res.status(400).json({ success: false, message: 'Invalid verification request.' });
         return;
       }
+      if (user.verificationAttempts >= 3) {
+        res.status(429).json({
+          success: false,
+          message: 'Too many failed attempts. Please request a new verification code.',
+        });
+        return;
+      }
       if (user.verificationCodeExpires < new Date()) {
         res.status(400).json({ success: false, message: 'Verification code expired. Please resend.' });
         return;
       }
       const valid = await bcrypt.compare(code, user.verificationCodeHash);
       if (!valid) {
-        res.status(400).json({ success: false, message: 'Incorrect verification code.' });
+        user.verificationAttempts += 1;
+        if (user.verificationAttempts >= 3) {
+          user.verificationCodeHash = undefined;
+          user.verificationCodeExpires = undefined;
+          await user.save();
+          res.status(429).json({
+            success: false,
+            message: 'Too many failed attempts (3/3). Please request a new verification code.',
+          });
+          return;
+        }
+        await user.save();
+        res.status(400).json({
+          success: false,
+          message: `Incorrect verification code. ${3 - user.verificationAttempts} attempt(s) remaining.`,
+        });
         return;
       }
 
       user.emailVerified = true;
       user.verificationCodeHash = undefined;
       user.verificationCodeExpires = undefined;
+      user.verificationAttempts = 0;
       await user.save();
 
       const token = signToken(user._id.toString());
@@ -169,6 +193,7 @@ router.post(
       const code = crypto.randomInt(100000, 999999).toString();
       user.verificationCodeHash = await bcrypt.hash(code, 10);
       user.verificationCodeExpires = new Date(Date.now() + 10 * 60 * 1000);
+      user.verificationAttempts = 0;
       await user.save();
       await sendVerificationEmail(user.email, code);
       res.json({ success: true, message: 'A new verification code has been sent.' });
