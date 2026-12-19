@@ -1,0 +1,92 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { apiRequest } from '../services/api';
+import { User } from '../types';
+
+interface AuthContextValue {
+  user: User | null;
+  loading: boolean;
+  googleOAuthConfigured: boolean;
+  geminiConfigured: boolean;
+  login: (email: string, password: string) => Promise<User>;
+  register: (email: string, password: string, displayName: string) => Promise<User>;
+  logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
+  setUser: React.Dispatch<React.SetStateAction<User | null>>;
+}
+
+const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [googleOAuthConfigured, setGoogleOAuthConfigured] = useState(false);
+  const [geminiConfigured, setGeminiConfigured] = useState(false);
+
+  const refreshUser = useCallback(async () => {
+    try {
+      const data = await apiRequest<{ success: boolean; user: User }>('/auth/me');
+      setUser(data.user);
+    } catch {
+      setUser(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshUser();
+    apiRequest<{ googleOAuthConfigured: boolean; geminiConfigured: boolean }>('/auth/status')
+      .then((s) => {
+        setGoogleOAuthConfigured(s.googleOAuthConfigured);
+        setGeminiConfigured(s.geminiConfigured);
+      })
+      .catch(() => {});
+  }, [refreshUser]);
+
+  const login = async (email: string, password: string) => {
+    const data = await apiRequest<{ success: boolean; user: User }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    setUser(data.user);
+    return data.user;
+  };
+
+  const register = async (email: string, password: string, displayName: string) => {
+    const data = await apiRequest<{ success: boolean; user: User }>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email, password, displayName }),
+    });
+    setUser(data.user);
+    return data.user;
+  };
+
+  const logout = async () => {
+    await apiRequest('/auth/logout', { method: 'POST' });
+    setUser(null);
+  };
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        googleOAuthConfigured,
+        geminiConfigured,
+        login,
+        register,
+        logout,
+        refreshUser,
+        setUser,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
+  return ctx;
+}

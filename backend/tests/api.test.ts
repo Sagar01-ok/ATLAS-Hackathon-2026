@@ -1,0 +1,136 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { createApp } from '../src/app.js';
+
+let mongoServer: MongoMemoryServer;
+const app = createApp();
+
+beforeAll(async () => {
+  mongoServer = await MongoMemoryServer.create();
+  await mongoose.connect(mongoServer.getUri());
+}, 30000);
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mongoServer.stop();
+});
+
+describe('SpendSmart Backend API', () => {
+  let cookieA = '';
+  let cookieB = '';
+  let txIdA = '';
+  let goalIdA = '';
+
+  it('GET /api/health returns ok', async () => {
+    const res = await request(app).get('/api/health');
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('ok');
+  });
+
+  it('registers two users and enforces protected routes', async () => {
+    const unauth = await request(app).get('/api/transactions');
+    expect(unauth.status).toBe(401);
+
+    const regA = await request(app).post('/api/auth/register').send({
+      email: 'alice@college.edu',
+      password: 'password123',
+      displayName: 'Alice',
+    });
+    expect(regA.status).toBe(201);
+    cookieA = regA.headers['set-cookie'][0];
+
+    const regB = await request(app).post('/api/auth/register').send({
+      email: 'bob@college.edu',
+      password: 'password123',
+      displayName: 'Bob',
+    });
+    expect(regB.status).toBe(201);
+    cookieB = regB.headers['set-cookie'][0];
+  });
+
+  it('creates, lists, and isolates transactions per user', async () => {
+    const createRes = await request(app)
+      .post('/api/transactions')
+      .set('Cookie', cookieA)
+      .send({
+        description: 'Bought lunch at college canteen',
+        amount: 120,
+        currency: 'INR',
+        category: 'Food',
+      });
+    expect(createRes.status).toBe(201);
+    txIdA = createRes.body.transaction._id;
+
+    // Bob cannot see Alice's transaction
+    const listB = await request(app).get('/api/transactions').set('Cookie', cookieB);
+    expect(listB.status).toBe(200);
+    expect(listB.body.transactions).toHaveLength(0);
+
+    // Bob cannot delete Alice's transaction
+    const delB = await request(app)
+      .delete(`/api/transactions/${txIdA}`)
+      .set('Cookie', cookieB);
+    expect(delB.status).toBe(404);
+  });
+
+  it('categorises expenses using AI or transparent fallback', async () => {
+    const res = await request(app)
+      .post('/api/ai/categorise')
+      .set('Cookie', cookieA)
+      .send({ description: 'Bought lunch and a cold drink at college' });
+    expect(res.status).toBe(200);
+    expect(res.body.category).toBe('Food');
+    expect(['gemini', 'fallback']).toContain(res.body.source);
+  });
+
+  it('manages budgets and calculates spending', async () => {
+    const month = new Date().toISOString().slice(0, 7);
+    const putRes = await request(app)
+      .put('/api/budgets')
+      .set('Cookie', cookieA)
+      .send({ month, totalLimit: 5000, alertThresholdPercent: 80, categoryLimits: [] });
+    expect(putRes.status).toBe(200);
+
+    const getRes = await request(app).get(`/api/budgets?month=${month}`).set('Cookie', cookieA);
+    expect(getRes.status).toBe(200);
+    expect(getRes.body.summary.totalSpent).toBe(120);
+    expect(getRes.body.summary.remaining).toBe(4880);
+  });
+
+  it('creates savings goals and validates withdrawals', async () => {
+    const createRes = await request(app)
+      .post('/api/goals')
+      .set('Cookie', cookieA)
+      .send({
+        title: 'New Headphones',
+        targetAmount: 2000,
+        currency: 'INR',
+        targetDate: new Date(Date.now() + 30 * 86400000).toISOString(),
+      });
+    expect(createRes.status).toBe(201);
+    goalIdA = createRes.body.goal._id;
+
+    const contribRes = await request(app)
+      .post(`/api/goals/${goalIdA}/adjust`)
+      .set('Cookie', cookieA)
+      .send({ amount: 500, type: 'contribution' });
+    expect(contribRes.status).toBe(200);
+    expect(contribRes.body.goal.currentAmount).toBe(500);
+
+    const overWithdraw = await request(app)
+      .post(`/api/goals/${goalIdA}/adjust`)
+      .set('Cookie', cookieA)
+      .send({ amount: 1000, type: 'withdrawal' });
+    expect(overWithdraw.status).toBe(400);
+  });
+
+  it('converts currencies with source and timestamp', async () => {
+    const res = await request(app).get('/api/currency/convert?amount=10&from=USD&to=INR');
+    expect(res.status).toBe(200);
+    expect(res.body.convertedAmount).toBeGreaterThan(0);
+    expect(res.body.source).toBeTruthy();
+    expect(res.body.timestamp).toBeTruthy();
+  });
+});
