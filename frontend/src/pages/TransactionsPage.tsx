@@ -12,6 +12,13 @@ import {
 } from '../types';
 import { Button, Card, EmptyState, LoadingSpinner } from '../components/UI';
 
+const QUICK_PRESETS: Array<{ label: string; category: ExpenseCategory }> = [
+  { label: 'Canteen chai & snack', category: 'Food' },
+  { label: 'Auto / Metro commute', category: 'Transport' },
+  { label: 'Printouts & stationery', category: 'Education' },
+  { label: 'Monthly subscription', category: 'Subscriptions' },
+];
+
 export function TransactionsPage() {
   const { user } = useAuth();
   const { showToast } = useToast();

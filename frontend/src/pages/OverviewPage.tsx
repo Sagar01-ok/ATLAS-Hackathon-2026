@@ -45,6 +45,11 @@ export function OverviewPage() {
   const totalSpent = budgetData?.summary.totalSpent || 0;
   const remaining = Math.max(0, totalLimit - totalSpent);
   const pct = totalLimit > 0 ? Math.min(100, (totalSpent / totalLimit) * 100) : 0;
+  const now = new Date();
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const daysLeft = Math.max(1, daysInMonth - now.getDate() + 1);
+  const dailySafePace = remaining / daysLeft;
+  const barColor = pct >= 100 ? 'bg-rose-500' : pct >= 80 ? 'bg-amber-500' : 'bg-[#2563FF]';
 
   return (
     <div className="space-y-6">
@@ -100,9 +105,12 @@ export function OverviewPage() {
           <p className="text-2xl font-bold text-emerald-500">
             {currency} {remaining.toLocaleString()}
           </p>
+          <p className="text-xs text-[var(--text-secondary)] mt-1">
+            ~{currency} {dailySafePace.toFixed(0)}/day safe pace ({daysLeft}d left)
+          </p>
           <div className="w-full h-1.5 bg-[var(--bg-secondary)] rounded-full mt-2 overflow-hidden">
             <div
-              className="h-full bg-[#2563FF] rounded-full transition-all"
+              className={`h-full ${barColor} rounded-full transition-all`}
               style={{ width: `${pct}%` }}
             />
           </div>
