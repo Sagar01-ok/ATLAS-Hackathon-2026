@@ -87,8 +87,17 @@ router.post(
     try {
       const { email, password } = req.body;
       const user = await User.findOne({ email: email.toLowerCase() });
-      if (!user || !user.passwordHash) {
+      if (!user) {
         res.status(401).json({ success: false, message: 'Invalid email or password.' });
+        return;
+      }
+
+      if (!user.passwordHash) {
+        res.status(400).json({
+          success: false,
+          message:
+            'This account uses Google Sign-In. Please click "Continue with Google" to sign in.',
+        });
         return;
       }
 
