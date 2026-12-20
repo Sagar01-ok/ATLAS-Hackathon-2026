@@ -14,7 +14,7 @@ import {
 import { authLimiter } from '../middleware/rateLimiter.js';
 import { validateBody } from '../middleware/validate.js';
 import { env, isGeminiConfigured, isGoogleOAuthConfigured } from '../config/env.js';
-import { sendVerificationEmail } from '../services/emailService.js';
+import { sendPasswordResetEmail, sendVerificationEmail } from '../services/emailService.js';
 
 const router = Router();
 
@@ -206,6 +206,124 @@ router.post(
       await user.save();
       await sendVerificationEmail(user.email, code);
       res.json({ success: true, message: 'A new verification code has been sent.' });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/forgot-password',
+  authLimiter,
+  validateBody(z.object({ email: z.string().email() })),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = await User.findOne({ email: req.body.email.toLowerCase() });
+      if (!user) {
+        res.json({
+          success: true,
+          message: 'If an account with that email exists, a password reset OTP has been sent.',
+        });
+        return;
+      }
+
+      if (user.googleId || !user.passwordHash) {
+        res.status(400).json({
+          success: false,
+          message:
+            'This account uses Google Sign-In. Password reset is not available for Google accounts.',
+        });
+        return;
+      }
+
+      const code = crypto.randomInt(100000, 999999).toString();
+      user.resetPasswordCodeHash = await bcrypt.hash(code, 10);
+      user.resetPasswordCodeExpires = new Date(Date.now() + 10 * 60 * 1000);
+      user.resetPasswordAttempts = 0;
+      await user.save();
+
+      await sendPasswordResetEmail(user.email, code);
+      res.json({ success: true, message: 'Password reset OTP sent to your email.' });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/reset-password',
+  authLimiter,
+  validateBody(
+    z.object({
+      email: z.string().email(),
+      code: z.string().length(6, 'OTP must be 6 digits'),
+      newPassword: z.string().min(8, 'Password must be at least 8 characters'),
+    })
+  ),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { email, code, newPassword } = req.body;
+      const user = await User.findOne({ email: email.toLowerCase() });
+      if (!user) {
+        res.status(400).json({ success: false, message: 'Invalid password reset request.' });
+        return;
+      }
+
+      if (user.googleId || !user.passwordHash) {
+        res.status(400).json({
+          success: false,
+          message:
+            'This account uses Google Sign-In. Password reset is not available for Google accounts.',
+        });
+        return;
+      }
+
+      if (!user.resetPasswordCodeHash || !user.resetPasswordCodeExpires) {
+        res.status(400).json({ success: false, message: 'No active password reset request. Please request a new OTP.' });
+        return;
+      }
+
+      if (user.resetPasswordAttempts >= 3) {
+        res.status(429).json({
+          success: false,
+          message: 'Too many failed attempts. Please request a new OTP.',
+        });
+        return;
+      }
+
+      if (user.resetPasswordCodeExpires < new Date()) {
+        res.status(400).json({ success: false, message: 'OTP expired. Please request a new one.' });
+        return;
+      }
+
+      const valid = await bcrypt.compare(code, user.resetPasswordCodeHash);
+      if (!valid) {
+        user.resetPasswordAttempts += 1;
+        if (user.resetPasswordAttempts >= 3) {
+          user.resetPasswordCodeHash = undefined;
+          user.resetPasswordCodeExpires = undefined;
+          await user.save();
+          res.status(429).json({
+            success: false,
+            message: 'Too many failed attempts (3/3). Please request a new OTP.',
+          });
+          return;
+        }
+        await user.save();
+        res.status(400).json({
+          success: false,
+          message: `Incorrect OTP. ${3 - user.resetPasswordAttempts} attempt(s) remaining.`,
+        });
+        return;
+      }
+
+      user.passwordHash = await bcrypt.hash(newPassword, 12);
+      user.resetPasswordCodeHash = undefined;
+      user.resetPasswordCodeExpires = undefined;
+      user.resetPasswordAttempts = 0;
+      await user.save();
+
+      res.json({ success: true, message: 'Password reset successfully. You can now sign in.' });
     } catch (err) {
       next(err);
     }

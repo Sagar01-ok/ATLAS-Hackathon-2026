@@ -14,6 +14,9 @@ export interface IUser extends Document {
   verificationCodeHash?: string;
   verificationCodeExpires?: Date;
   verificationAttempts: number;
+  resetPasswordCodeHash?: string;
+  resetPasswordCodeExpires?: Date;
+  resetPasswordAttempts: number;
   reminderPreferences: {
     weeklyReportEnabled: boolean;
     budgetAlertsEnabled: boolean;
@@ -44,6 +47,9 @@ const userSchema = new Schema<IUser>(
     verificationCodeHash: { type: String },
     verificationCodeExpires: { type: Date },
     verificationAttempts: { type: Number, default: 0 },
+    resetPasswordCodeHash: { type: String },
+    resetPasswordCodeExpires: { type: Date },
+    resetPasswordAttempts: { type: Number, default: 0 },
     reminderPreferences: {
       weeklyReportEnabled: { type: Boolean, default: true },
       budgetAlertsEnabled: { type: Boolean, default: true },

@@ -15,6 +15,8 @@ interface AuthContextValue {
   ) => Promise<{ requiresVerification: boolean; email: string }>;
   verifyEmail: (email: string, code: string) => Promise<User>;
   resendCode: (email: string) => Promise<void>;
+  forgotPassword: (email: string) => Promise<string>;
+  resetPassword: (email: string, code: string, newPassword: string) => Promise<string>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   setUser: React.Dispatch<React.SetStateAction<User | null>>;
@@ -86,6 +88,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
+  const forgotPassword = async (email: string) => {
+    const data = await apiRequest<{ success: boolean; message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+    return data.message;
+  };
+
+  const resetPassword = async (email: string, code: string, newPassword: string) => {
+    const data = await apiRequest<{ success: boolean; message: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ email, code, newPassword }),
+    });
+    return data.message;
+  };
+
   const logout = async () => {
     await apiRequest('/auth/logout', { method: 'POST' });
     setUser(null);
@@ -102,6 +120,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         register,
         verifyEmail,
         resendCode,
+        forgotPassword,
+        resetPassword,
         logout,
         refreshUser,
         setUser,

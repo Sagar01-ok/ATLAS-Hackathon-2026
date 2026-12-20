@@ -164,4 +164,55 @@ describe('SpendSmart Backend API', () => {
     expect(res.body.source).toBeTruthy();
     expect(res.body.timestamp).toBeTruthy();
   });
+
+  it('supports forgot-password OTP reset for email users and blocks Google Sign-In users', async () => {
+    await User.create({
+      email: 'googleuser@college.edu',
+      googleId: 'google-oauth-123',
+      displayName: 'Google User',
+      emailVerified: true,
+    });
+
+    const googleForgotRes = await request(app)
+      .post('/api/auth/forgot-password')
+      .send({ email: 'googleuser@college.edu' });
+    expect(googleForgotRes.status).toBe(400);
+    expect(googleForgotRes.body.message).toContain('Google Sign-In');
+
+    const googleResetRes = await request(app)
+      .post('/api/auth/reset-password')
+      .send({
+        email: 'googleuser@college.edu',
+        code: '123456',
+        newPassword: 'NewPassword123',
+      });
+    expect(googleResetRes.status).toBe(400);
+    expect(googleResetRes.body.message).toContain('Google Sign-In');
+
+    const forgotRes = await request(app)
+      .post('/api/auth/forgot-password')
+      .send({ email: 'alice@college.edu' });
+    expect(forgotRes.status).toBe(200);
+
+    const alice = await User.findOne({ email: 'alice@college.edu' });
+    expect(alice?.resetPasswordCodeHash).toBeTruthy();
+    const bcrypt = await import('bcryptjs');
+    const otp = '654321';
+    alice!.resetPasswordCodeHash = await bcrypt.default.hash(otp, 10);
+    await alice!.save();
+
+    const resetRes = await request(app)
+      .post('/api/auth/reset-password')
+      .send({
+        email: 'alice@college.edu',
+        code: otp,
+        newPassword: 'NewPassword123',
+      });
+    expect(resetRes.status).toBe(200);
+
+    const loginRes = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'alice@college.edu', password: 'NewPassword123' });
+    expect(loginRes.status).toBe(200);
+  });
 });
